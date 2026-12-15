@@ -41,9 +41,44 @@ CSSLOT_SIGNATURESLOT = 0x10000
 HASH_FUNCS = {
     1: lambda b: hashlib.sha1(b).digest(),
     2: lambda b: hashlib.sha256(b).digest(),
-    3: lambda b: hashlib.sha256(b).digest()[:20],
+    3: lambda b: hashlib.sha256(b).digest(),
     4: lambda b: hashlib.sha384(b).digest(),
+    5: lambda b: hashlib.sha512(b).digest(),
 }
+
+
+def expand_code_directory(cd, target_special):
+    """Grow nSpecialSlots by inserting zeroed special-hash entries.
+
+    Needed if codesign stripped entitlements so thoroughly that the
+    CodeDirectory has fewer than 5 special slots (build 15 failure
+    candidate; the real error was hidden in the build log). Inserted
+    at the start of the hash area; every header offset pointing past
+    the insertion point is shifted. The codesign -d hard gate in
+    build-app.sh verifies the result, so a bad expansion still fails
+    the build instead of shipping a broken IPA.
+    """
+    hash_off = struct.unpack_from(">I", cd, 16)[0]
+    n_special = struct.unpack_from(">I", cd, 24)[0]
+    hash_size = cd[36]
+    if n_special >= target_special:
+        return cd
+    add = target_special - n_special
+    insert_len = add * hash_size
+    insert_pos = hash_off - n_special * hash_size
+    out = bytearray(cd[:insert_pos] + b"\x00" * insert_len + cd[insert_pos:])
+    # Blob length and nSpecialSlots.
+    struct.pack_into(">I", out, 4, len(out))
+    struct.pack_into(">I", out, 24, target_special)
+    # Shift header offsets that point at/past the insertion point:
+    # hashOffset(16) identOffset(20) scatterOffset(44) teamOffset(48)
+    # preEncryptOffset(96, v>=0x20400) linkageOffset(108, v>=0x20600).
+    for field in (16, 20, 44, 48, 96, 108):
+        if field + 4 <= len(cd):
+            val = struct.unpack_from(">I", cd, field)[0]
+            if val >= insert_pos and val != 0:
+                struct.pack_into(">I", out, field, val + insert_len)
+    return bytes(out)
 
 
 def fail(msg):
@@ -119,12 +154,15 @@ def main():
         hash_type = cd[37]
         if hash_type not in HASH_FUNCS:
             fail("unknown CodeDirectory hash type %d" % hash_type)
-        digest = HASH_FUNCS[hash_type](ent_blob)
+        digest = HASH_FUNCS[hash_type](ent_blob)[:hash_size]
         if len(digest) != hash_size:
             fail("hash size mismatch: digest %d, CodeDirectory %d"
                  % (len(digest), hash_size))
-        if n_special < CSSLOT_ENTITLEMENTS:
-            fail("CodeDirectory nSpecialSlots %d too small" % n_special)
+        if n_special < CSSLOT_DER_ENTITLEMENTS:
+            cd = bytearray(expand_code_directory(bytes(cd),
+                                                 CSSLOT_DER_ENTITLEMENTS))
+            hash_off = struct.unpack_from(">I", cd, 16)[0]
+            n_special = struct.unpack_from(">I", cd, 24)[0]
         pos = hash_off - CSSLOT_ENTITLEMENTS * hash_size
         cd[pos:pos + hash_size] = digest
         if n_special >= CSSLOT_DER_ENTITLEMENTS:
@@ -141,8 +179,24 @@ def main():
         pos += len(blob)
     total = pos
     if total > sig_size:
-        fail("rebuilt superblob %d bytes exceeds reserved %d"
-             % (total, sig_size))
+        # Fallback: drop alternate CodeDirectories and the (empty,
+        # ad-hoc) CMS slot to fit the reserved space. The primary
+        # CodeDirectory alone is a valid ad-hoc signature; the
+        # codesign -d gate in build-app.sh verifies the result.
+        kept = [e for e in new_entries
+                if e[0] == CSSLOT_CODEDIRECTORY
+                or e[0] < CSSLOT_ALTERNATE_CODEDIRECTORIES]
+        header_len = 12 + len(kept) * 8
+        offsets = []
+        pos = header_len
+        for slot, blob in kept:
+            offsets.append(pos)
+            pos += len(blob)
+        if pos <= sig_size:
+            new_entries, total = kept, pos
+        else:
+            fail("rebuilt superblob %d bytes exceeds reserved %d"
+                 % (total, sig_size))
     out = bytearray(sig_size)
     struct.pack_into(">III", out, 0, CSMAGIC_SUPERBLOB, total, len(new_entries))
     for i, ((slot, blob), offset) in enumerate(zip(new_entries, offsets)):

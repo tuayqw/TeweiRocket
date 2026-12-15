@@ -110,6 +110,21 @@ sign_bundle() {
   return "${PIPESTATUS[0]}"
 }
 
+embed_entitlements() {
+  # $1 = binary path, $2 = entitlements file. Surface the real
+  # script error as an ::error:: annotation (build 15 failed with
+  # only a generic message; the log artifact needs auth to read).
+  out="$(python3 scripts/embed-entitlements.py "${1}" "${2}" 2>&1)"
+  rc=$?
+  printf '%s\n' "${out}" | tee -a build/xcodebuild.log
+  if [ "${rc}" -ne 0 ]; then
+    esc=$(printf '%s' "${out}" | tr '\n' ' ' | sed 's/%/%25/g' | head -c 500)
+    echo "::error::embed-entitlements failed for ${1}: ${esc}"
+    return 1
+  fi
+  return 0
+}
+
 fail=0
 
 # 1. Embedded frameworks (Libbox) first.
@@ -142,11 +157,7 @@ for appex in "${APP_PATH}/PlugIns/"*.appex; do
   ent="${name}/${name}.entitlements"
   exe="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "${appex}/Info.plist")"
   echo "embed entitlements into appex binary: ${appex}/${exe} (entitlements: ${ent})"
-  python3 scripts/embed-entitlements.py "${appex}/${exe}" "${ent}" 2>&1 | tee -a build/xcodebuild.log
-  if [ "${PIPESTATUS[0]}" -ne 0 ]; then
-    echo "::error::embed-entitlements failed for ${appex}/${exe}"
-    fail=1
-  fi
+  embed_entitlements "${appex}/${exe}" "${ent}" || fail=1
 done
 
 # 4. Main app codesign, sealing everything inside.
@@ -156,11 +167,7 @@ sign_bundle "${APP_PATH}" "TeweiRocket/TeweiRocket.entitlements" || fail=1
 # 5. Embed entitlements into the main binary.
 app_exe="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "${APP_PATH}/Info.plist")"
 echo "embed entitlements into app binary: ${APP_PATH}/${app_exe}"
-python3 scripts/embed-entitlements.py "${APP_PATH}/${app_exe}" "TeweiRocket/TeweiRocket.entitlements" 2>&1 | tee -a build/xcodebuild.log
-if [ "${PIPESTATUS[0]}" -ne 0 ]; then
-  echo "::error::embed-entitlements failed for ${APP_PATH}/${app_exe}"
-  fail=1
-fi
+embed_entitlements "${APP_PATH}/${app_exe}" "TeweiRocket/TeweiRocket.entitlements" || fail=1
 
 if [ "${fail}" -ne 0 ]; then
   echo "::error::ad-hoc signing failed; see build/xcodebuild.log"
