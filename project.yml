@@ -34,7 +34,7 @@ targets:
       # Libbox 动态框架嵌入主 App，扩展通过 rpath 加载
       - framework: Frameworks/Libbox.xcframework
         embed: true
-        codeSign: false
+        codeSign: true
     info:
       path: TeweiRocket/Info.plist
       properties:

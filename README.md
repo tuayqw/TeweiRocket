@@ -94,8 +94,10 @@ Tests/                       解析器自动化测试（swiftc 可跑）
    SagerNet/sing-box **v1.13.14** + sagernet/gomobile **v0.1.12** 构建
    `Libbox.xcframework`（ios + iossimulator，精简标签：
    `with_gvisor,with_quic,with_utls,with_low_memory` 等）→
-   XcodeGen 生成工程 → `xcodebuild` 未签名构建
-   （`CODE_SIGNING_ALLOWED=NO` 等）→ 打包 `Payload/*.app` 为
+   XcodeGen 生成工程 → `xcodebuild` ad-hoc 签名构建
+   （`CODE_SIGN_IDENTITY="-"`，失败自动回退未签名构建后手动 codesign，
+   主 App / PacketTunnel 扩展 / Libbox 框架都带完整签名结构与 entitlements，
+   方便第三方签名工具重签）→ 打包 `Payload/*.app` 为
    `TeweiRocket-unsigned.ipa` 并上传 artifact（含 SHA-256）。
 4. 在 Actions 运行结果里下载 artifact `TeweiRocket-unsigned-ipa`。
 
@@ -109,8 +111,10 @@ Tests/                       解析器自动化测试（swiftc 可跑）
    与描述文件（付费 Apple Developer 账号在开发者后台给 App ID 与扩展 ID
    分别开通 Network Extensions 和 App Groups 能力）。
 2. 用你惯用的签名工具（如自签工具/证书签名流程）给
-   `TeweiRocket-unsigned.ipa` 签名，主 App 与扩展都要签，
-   entitlements 保留 `packet-tunnel-provider` 与 App Group。
+   `TeweiRocket-unsigned.ipa` 签名（IPA 已 ad-hoc 签名，带完整签名结构，
+   工具只需替换证书）：主 App 与扩展（插件）都要签，保留原 entitlements
+   （`packet-tunnel-provider` 与 App Group），不要用智能压缩/瘦身删文件，
+   也不要改 Bundle ID（改了 App Group 与扩展 ID 对不上，VPN 会 permission denied）。
 3. 安装到 iPhone 后首次打开：到「配置」页点 + 导入节点 →
    「代理」页选中节点 → 「仪表盘」选模式点大圆按钮 →
    系统弹出 VPN 配置添加确认，允许后开始连接。
