@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Embed entitlements into an ad-hoc signed Mach-O binary.
 
-Apple codesign strips restricted entitlements (e.g.
-com.apple.developer.networking.networkextension / packet-tunnel-provider)
-when signing ad-hoc without a provisioning profile, leaving an empty
-entitlements dict (verified on build 12). ldid was tried next (builds
-13/14) but produced an entitlements blob that codesign reports as
-invalid, so the hard gate kept failing.
+Fallback only: build-app.sh first tries a pure Apple codesign
+ad-hoc signature with the repo entitlements files. This script runs
+only if the codesign -d gate shows the restricted entitlement
+(packet-tunnel-provider) really was stripped. (Builds 12-16 shipped
+empty entitlements because XcodeGen rewrote the .entitlements files
+as empty plists, not because codesign stripped them; build 17 used
+this rewrite unconditionally and a third-party signing tool
+rejected the result, so it is no longer the default path.)
 
 This script does the minimal, verifiable edit instead: it takes the
 codesign ad-hoc signature (complete superblob with CodeDirectory,

@@ -96,9 +96,9 @@ Tests/                       解析器自动化测试（swiftc 可跑）
    `with_gvisor,with_quic,with_utls,with_low_memory` 等）→
    XcodeGen 生成工程 → `xcodebuild` ad-hoc 签名构建
    （`CODE_SIGN_IDENTITY="-"`，失败自动回退未签名构建后手动 codesign，
-   主 App / PacketTunnel 扩展 / Libbox 框架都带完整签名结构，entitlements
-   由 ldid 嵌入（Apple codesign ad-hoc 签名会剥离网络扩展等受限权限），
-   方便第三方签名工具重签）→ 打包 `Payload/*.app` 为
+   主 App / PacketTunnel 扩展 / Libbox 框架都带完整签名结构与
+   entitlements，Libbox 框架扁平化为标准 iOS 布局，方便第三方
+   签名工具重签）→ 打包 `Payload/*.app` 为
    `TeweiRocket-unsigned.ipa` 并上传 artifact（含 SHA-256）。
 4. 在 Actions 运行结果里下载 artifact `TeweiRocket-unsigned-ipa`。
 

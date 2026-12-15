@@ -14,22 +14,25 @@
 #   2. Fall back to an unsigned xcodebuild, then ad-hoc sign manually
 #      with codesign (inside-out: frameworks, appex, main app),
 #      embedding each target's entitlements file.
-# NOTE: Apple codesign strips restricted entitlements (such as
-# com.apple.developer.networking.networkextension) when signing ad-hoc
-# without a provisioning profile, leaving an empty entitlements dict.
-# Verified on build 12: signature structure present, entitlements
-# empty. ldid was tried next (builds 13/14, Homebrew and Procursus)
-# but produced an entitlements blob codesign calls invalid. So after
-# codesign seals each bundle's resources, scripts/embed-entitlements.py
-# rewrites slot 5 of the existing superblob with the repo
-# entitlements XML, drops the empty DER slot, and fixes the
-# CodeDirectory special-slot hashes (verified locally against the
-# build 12 binaries: slot 5, CD hashes and page hashes all valid).
-# Order matters for CodeResources sealing: framework -> appex
-# (codesign, then embed) -> main app (codesign seals the appex
-# CDHash, then embed into its binary; the main executable is not
-# sealed by its own CodeResources). The build fails if
-# packet-tunnel-provider is not readable via codesign -d afterwards.
+# Entitlements history: builds 12-16 shipped empty entitlements
+# because XcodeGen rewrote the .entitlements files as empty plists
+# (project.yml had no properties); it was never proven that ad-hoc
+# codesign strips restricted entitlements. Build 17 embedded the
+# entitlements by rewriting the superblob with
+# scripts/embed-entitlements.py (dropping the DER slot); hashes all
+# verified locally, but a third-party signing tool still rejected
+# it as "CodeDirectory does not match Mach-O / sealed resource
+# missing". So prefer a pure Apple codesign ad-hoc signature with
+# the (now correct) entitlements files, and use embed-entitlements
+# only as a fallback if the codesign -d gate shows the restricted
+# entitlement really was stripped. The build fails if
+# packet-tunnel-provider is not readable via codesign -d at the end.
+#
+# Libbox.framework from gomobile uses the macOS versioned layout
+# (Versions/A + symlinks), which some iOS re-signing tools mishandle
+# as a missing sealed resource. Flatten it to the standard iOS
+# layout (binary + Info.plist at framework root) before signing;
+# @rpath/Libbox.framework/Libbox still resolves.
 #
 # On failure surface real error lines as GitHub Actions ::error::
 # annotations so they are readable via the public check-runs
@@ -158,6 +161,22 @@ embed_entitlements() {
 
 fail=0
 
+# 0. Flatten versioned frameworks (Libbox) to iOS layout.
+for fw in "${APP_PATH}/Frameworks/"*.framework; do
+  [ -d "${fw}/Versions/A" ] || continue
+  fw_name="$(basename "${fw}" .framework)"
+  echo "flatten framework: ${fw}"
+  cp "${fw}/Versions/A/${fw_name}" "${fw}/${fw_name}.flat" || fail=1
+  if [ -f "${fw}/Versions/A/Resources/Info.plist" ]; then
+    cp "${fw}/Versions/A/Resources/Info.plist" "${fw}/Info.plist.flat" || fail=1
+  fi
+  rm -rf "${fw}/Versions" "${fw}/${fw_name}" "${fw}/Resources" "${fw}/_CodeSignature"
+  mv "${fw}/${fw_name}.flat" "${fw}/${fw_name}" || fail=1
+  if [ -f "${fw}/Info.plist.flat" ]; then
+    mv "${fw}/Info.plist.flat" "${fw}/Info.plist" || fail=1
+  fi
+done
+
 # 1. Embedded frameworks (Libbox) first.
 for fw in "${APP_PATH}/Frameworks/"*.framework; do
   [ -d "${fw}" ] || continue
@@ -165,8 +184,7 @@ for fw in "${APP_PATH}/Frameworks/"*.framework; do
   sign_bundle "${fw}" || fail=1
 done
 
-# 2. App extensions: codesign seals resources (entitlements stripped
-#    by codesign, restored by embed-entitlements below).
+# 2. App extensions with their entitlements.
 for appex in "${APP_PATH}/PlugIns/"*.appex; do
   [ -d "${appex}" ] || continue
   name="$(basename "${appex}" .appex)"
@@ -180,25 +198,9 @@ for appex in "${APP_PATH}/PlugIns/"*.appex; do
   fi
 done
 
-# 3. Embed entitlements into the appex binaries before the app
-#    seals their CDHash.
-for appex in "${APP_PATH}/PlugIns/"*.appex; do
-  [ -d "${appex}" ] || continue
-  name="$(basename "${appex}" .appex)"
-  ent="${name}/${name}.entitlements"
-  exe="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "${appex}/Info.plist")"
-  echo "embed entitlements into appex binary: ${appex}/${exe} (entitlements: ${ent})"
-  embed_entitlements "${appex}/${exe}" "${ent}" || fail=1
-done
-
-# 4. Main app codesign, sealing everything inside.
+# 3. Main app, sealing everything inside.
 echo "codesign app: ${APP_PATH}"
 sign_bundle "${APP_PATH}" "TeweiRocket/TeweiRocket.entitlements" || fail=1
-
-# 5. Embed entitlements into the main binary.
-app_exe="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "${APP_PATH}/Info.plist")"
-echo "embed entitlements into app binary: ${APP_PATH}/${app_exe}"
-embed_entitlements "${APP_PATH}/${app_exe}" "TeweiRocket/TeweiRocket.entitlements" || fail=1
 
 if [ "${fail}" -ne 0 ]; then
   echo "::error::ad-hoc signing failed; see build/xcodebuild.log"
@@ -206,19 +208,9 @@ if [ "${fail}" -ne 0 ]; then
   exit 1
 fi
 
-# Verify signature structure (warning only: ad-hoc signatures with
-# restricted entitlements may trip strict verification, the hard
-# gate is the entitlements check below).
-codesign --verify --deep --strict --verbose=2 "${APP_PATH}" 2>&1 | tee -a build/xcodebuild.log
-verify_status="${PIPESTATUS[0]}"
-if [ "${verify_status}" -ne 0 ]; then
-  echo "::warning::codesign --verify exited ${verify_status} after entitlements embed"
-fi
-
-# Hard gate: packet-tunnel-provider must be embedded in both the
-# app and the appex, otherwise re-signing drops the VPN entitlement.
-# Gate on "codesign -d" (Apple's own reader; re-signing tools parse
-# the same slot 5). Annotate its output either way for diagnosis.
+# Hard gate helper: packet-tunnel-provider must be readable via
+# codesign -d (Apple's own reader; re-signing tools parse the same
+# slot 5) in both the app and the appex.
 check_entitlements() {
   # $1 = bundle path
   echo "----- ${1} entitlements (codesign -d) -----"
@@ -227,21 +219,63 @@ check_entitlements() {
   echo "::notice::codesign -d entitlements for ${1}: ${cs_out}"
   if codesign -d --entitlements :- "${1}" 2>/dev/null | grep -q "packet-tunnel-provider"; then
     echo "entitlements OK: ${1}"
-  else
-    echo "::error::packet-tunnel-provider not embedded in ${1}"
-    return 1
+    return 0
   fi
+  echo "::warning::packet-tunnel-provider not embedded in ${1}"
+  return 1
 }
 
-ent_fail=0
-check_entitlements "${APP_PATH}" || ent_fail=1
-for appex in "${APP_PATH}/PlugIns/"*.appex; do
-  [ -d "${appex}" ] || continue
-  check_entitlements "${appex}" || ent_fail=1
-done
-if [ "${ent_fail}" -ne 0 ]; then
-  echo "::error::entitlements embedding failed; IPA would lose VPN permission on re-sign"
-  exit 1
+check_all_entitlements() {
+  ent_fail=0
+  check_entitlements "${APP_PATH}" || ent_fail=1
+  for appex in "${APP_PATH}/PlugIns/"*.appex; do
+    [ -d "${appex}" ] || continue
+    check_entitlements "${appex}" || ent_fail=1
+  done
+  return "${ent_fail}"
+}
+
+if check_all_entitlements; then
+  echo "::notice::pure codesign ad-hoc signature carries entitlements; no embed needed"
+else
+  # Fallback: codesign really stripped the restricted entitlement.
+  # Rewrite slot 5 with embed-entitlements.py (appex first, then
+  # re-seal the app, then embed the main binary), then re-check.
+  echo "::notice::codesign stripped entitlements; falling back to embed-entitlements.py"
+  fail=0
+  for appex in "${APP_PATH}/PlugIns/"*.appex; do
+    [ -d "${appex}" ] || continue
+    name="$(basename "${appex}" .appex)"
+    ent="${name}/${name}.entitlements"
+    exe="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "${appex}/Info.plist")"
+    echo "embed entitlements into appex binary: ${appex}/${exe}"
+    embed_entitlements "${appex}/${exe}" "${ent}" || fail=1
+  done
+  echo "re-codesign app to seal appex CDHash: ${APP_PATH}"
+  sign_bundle "${APP_PATH}" "TeweiRocket/TeweiRocket.entitlements" || fail=1
+  app_exe="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "${APP_PATH}/Info.plist")"
+  echo "embed entitlements into app binary: ${APP_PATH}/${app_exe}"
+  embed_entitlements "${APP_PATH}/${app_exe}" "TeweiRocket/TeweiRocket.entitlements" || fail=1
+  if [ "${fail}" -ne 0 ]; then
+    echo "::error::entitlements embed fallback failed; see build/xcodebuild.log"
+    tail -n 60 build/xcodebuild.log
+    exit 1
+  fi
+  if ! check_all_entitlements; then
+    echo "::error::entitlements embedding failed; IPA would lose VPN permission on re-sign"
+    exit 1
+  fi
+fi
+
+# Verify signature structure (warning only: ad-hoc signatures with
+# restricted entitlements may trip strict verification; the hard
+# gate is the entitlements check above).
+codesign --verify --deep --strict --verbose=2 "${APP_PATH}" 2>&1 | tee -a build/xcodebuild.log
+verify_status="${PIPESTATUS[0]}"
+if [ "${verify_status}" -ne 0 ]; then
+  echo "::warning::codesign --verify exited ${verify_status}"
+else
+  echo "::notice::codesign --verify --deep --strict passed"
 fi
 
 echo "::notice::ad-hoc signing done with embedded entitlements; IPA is ready for re-signing"
