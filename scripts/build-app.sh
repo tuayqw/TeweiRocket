@@ -41,6 +41,37 @@ set -uo pipefail
 mkdir -p build
 : > build/xcodebuild.log
 
+# XcodeGen regenerates .entitlements files from project.yml; with no
+# properties it writes an EMPTY plist over the repo file (root cause
+# of builds 12-16: entitlements empty in CI, fine locally). project.yml
+# now carries properties, but self-heal here too: if either file lost
+# packet-tunnel-provider, rewrite the canonical XML before building.
+ensure_entitlements() {
+  # $1 = entitlements file path
+  if [ -f "${1}" ] && grep -q "packet-tunnel-provider" "${1}"; then
+    return 0
+  fi
+  echo "::warning::${1} missing packet-tunnel-provider (XcodeGen overwrite?); rewriting canonical entitlements"
+  cat > "${1}" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>com.apple.developer.networking.networkextension</key>
+	<array>
+		<string>packet-tunnel-provider</string>
+	</array>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.cn.teweikj.teweirocket</string>
+	</array>
+</dict>
+</plist>
+EOF
+}
+ensure_entitlements "TeweiRocket/TeweiRocket.entitlements"
+ensure_entitlements "PacketTunnel/PacketTunnel.entitlements"
+
 run_xcodebuild() {
   # Extra signing settings are passed as arguments.
   xcodebuild build \

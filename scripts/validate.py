@@ -76,6 +76,9 @@ check("App Group 一致", "group.cn.teweikj.teweirocket" in shared)
 check("Bundle ID 一致",
       "cn.teweikj.teweirocket" in shared and "cn.teweikj.teweirocket.PacketTunnel" in project_yml)
 check("相机权限文案", "NSCameraUsageDescription" in project_yml)
+# XcodeGen 会按 project.yml 的 entitlements.properties 重写 .entitlements；
+# 缺 properties 时写空 plist（build 12-16 空权限根因），必须两处都在。
+check("project.yml entitlements properties 两处", project_yml.count("packet-tunnel-provider") >= 2)
 
 # 关键文件存在
 for rel in [
