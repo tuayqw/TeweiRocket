@@ -167,7 +167,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             domain: "TeweiRocket", code: -2,
             userInfo: [NSLocalizedDescriptionKey:
                 "没有找到隧道配置。请回到 App 选择节点后重新连接；"
-                + "若一直失败，检查签名是否开通 App Group \(SharedConstants.appGroupIdentifier)"])
+                + "若一直失败，检查签名证书是否带 Network Extension 权限"])
     }
 
     private func writeStatus(state: String, message: String,

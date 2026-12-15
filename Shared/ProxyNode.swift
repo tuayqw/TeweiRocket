@@ -231,7 +231,8 @@ public struct ProxyProfile: Identifiable, Codable, Equatable {
 }
 
 public enum SharedConstants {
-    /// App Group，必须与 entitlements、project.yml 中一致；重签名时需在证书里开通同一个组。
+    /// 历史 App Group 标识：当前 entitlements 不申请 App Group，仅保留作
+    /// containerURL 回退探测；为 nil 时节点存沙盒、配置走 providerConfiguration。
     public static let appGroupIdentifier = "group.cn.teweikj.teweirocket"
     public static let appBundleIdentifier = "cn.teweikj.teweirocket"
     public static let tunnelBundleIdentifier = "cn.teweikj.teweirocket.PacketTunnel"

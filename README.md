@@ -16,15 +16,16 @@ HTTP/HTTPS 代理、Hysteria2。
 > - Packet Tunnel 是 Network Extension 权限：**免费 Apple ID 无法签这种权限**，
 >   普通证书（只有 App ID、没有 Network Extension 能力）即使能装上也**连不了**。
 > - 必须用**付费 Apple Developer 证书**，或带 **Network Extension
->   （packet-tunnel-provider）+ App Group** 权限的证书自签，扩展才能启动。
-> - 签名时主 App 与扩展的 Bundle ID、App Group 必须与证书里开通的一致。
+>   （packet-tunnel-provider）** 权限的证书自签，扩展才能启动。
+> - 本变体**不申请 App Group**（entitlements 只有 packet-tunnel-provider），
+>   描述文件没开通 App Groups 也能安装；代价是扩展日志/状态无法回写主 App，
+>   规则模式 rule-set 缓存落在扩展临时目录、可能重复下载。节点存主 App 沙盒，
+>   sing-box 配置经 VPN 的 providerConfiguration 传给扩展，功能不受影响。
+> - 签名时主 App 与扩展的 Bundle ID 必须被证书描述文件覆盖。
 >   工程占位值：主 App `cn.teweikj.teweirocket`，扩展
->   `cn.teweikj.teweirocket.PacketTunnel`，App Group
->   `group.cn.teweikj.teweirocket`。如果你的证书用的是别的 ID，
->   需要改 `project.yml`、`Shared/ProxyNode.swift` 里的 `SharedConstants`
->   和两个 `.entitlements` 文件，再重新构建；只改 IPA 里的 ID 而证书没开通
->   对应 App Group，扩展读不到共享配置（已做 providerConfiguration 兜底，
->   但日志与状态回写会失效）。
+>   `cn.teweikj.teweirocket.PacketTunnel`。如果你的证书用的是别的 ID，
+>   需要改 `project.yml` 与 `Shared/ProxyNode.swift` 里的 `SharedConstants`
+>   再重新构建；描述文件不覆盖这两个 ID 时仍会拒绝安装。
 
 ## 界面说明（对应 FlClash 安卓版四页）
 
@@ -67,9 +68,9 @@ HTTP/HTTPS 代理、Hysteria2。
     raw.githubusercontent.com 时规则模式连接会失败，可先用全局模式。
   - 全局：全部走节点（局域网/私有 IP 直连），不依赖 rule-set。
   - 直连：全部直连，不走节点。
-- 选中节点转换成 sing-box JSON 写入 App Group 共享容器
-  （`current-config.json`），同时备份一份在 VPN 配置的
-  `providerConfiguration` 里；通过 `NETunnelProviderManager` 保存并连接。
+- 选中节点转换成 sing-box JSON，经 VPN 配置的
+  `providerConfiguration` 传给扩展（无 App Group 变体不写共享容器）；
+  通过 `NETunnelProviderManager` 保存并连接。
   扩展运行时扫描 `PlugIns/*.appex` 读取真实扩展 Bundle ID，
   兼容重签名工具改写 ID 的情况。
 
@@ -108,14 +109,14 @@ Tests/                       解析器自动化测试（swiftc 可跑）
 
 ## 签名与安装
 
-1. 准备带 **Network Extension（packet-tunnel-provider）+ App Group** 权限的证书
+1. 准备带 **Network Extension（packet-tunnel-provider）** 权限的证书
    与描述文件（付费 Apple Developer 账号在开发者后台给 App ID 与扩展 ID
-   分别开通 Network Extensions 和 App Groups 能力）。
+   分别开通 Network Extensions 能力；本变体不需要 App Groups）。
 2. 用你惯用的签名工具（如自签工具/证书签名流程）给
    `TeweiRocket-unsigned.ipa` 签名（IPA 已 ad-hoc 签名，带完整签名结构，
    工具只需替换证书）：主 App 与扩展（插件）都要签，保留原 entitlements
-   （`packet-tunnel-provider` 与 App Group），不要用智能压缩/瘦身删文件，
-   也不要改 Bundle ID（改了 App Group 与扩展 ID 对不上，VPN 会 permission denied）。
+   （`packet-tunnel-provider`），不要用智能压缩/瘦身删文件，
+   也不要改 Bundle ID（改了与描述文件覆盖的 ID 对不上会拒绝安装）。
 3. 安装到 iPhone 后首次打开：到「配置」页点 + 导入节点 →
    「代理」页选中节点 → 「仪表盘」选模式点大圆按钮 →
    系统弹出 VPN 配置添加确认，允许后开始连接。
@@ -125,9 +126,9 @@ Tests/                       解析器自动化测试（swiftc 可跑）
 1. 先用**全局**模式 + 一个确定可用的节点小流量测试（打开网页看出口 IP）。
 2. 再切**规则**模式：首次会下载大陆 rule-set，稍等片刻；
    国内站点应直连、国外站点走节点。
-3. 连不上时到「工具 → 引擎日志」看 sing-box 日志与扩展状态；
-   常见原因：证书没有 Network Extension 权限、App Group 不一致、
-   节点本身不可用、规则模式 rule-set 下载失败。
+3. 无 App Group 变体下「工具 → 引擎日志」读不到扩展日志（属预期）；
+   连不上常见原因：证书没有 Network Extension 权限、Bundle ID 未被
+   描述文件覆盖、节点本身不可用、规则模式 rule-set 下载失败。
 4. 切换节点/模式后需要断开再重新连接才会生效。
 
 ## 本地验证（已做 / 未做）

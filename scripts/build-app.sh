@@ -51,7 +51,7 @@ mkdir -p build
 # packet-tunnel-provider, rewrite the canonical XML before building.
 ensure_entitlements() {
   # $1 = entitlements file path
-  if [ -f "${1}" ] && grep -q "packet-tunnel-provider" "${1}"; then
+  if [ -f "${1}" ] && grep -q "packet-tunnel-provider" "${1}" && ! grep -q "application-groups" "${1}"; then
     return 0
   fi
   echo "::warning::${1} missing packet-tunnel-provider (XcodeGen overwrite?); rewriting canonical entitlements"
@@ -63,10 +63,6 @@ ensure_entitlements() {
 	<key>com.apple.developer.networking.networkextension</key>
 	<array>
 		<string>packet-tunnel-provider</string>
-	</array>
-	<key>com.apple.security.application-groups</key>
-	<array>
-		<string>group.cn.teweikj.teweirocket</string>
 	</array>
 </dict>
 </plist>

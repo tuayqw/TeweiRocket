@@ -156,7 +156,7 @@ final class TunnelManager: ObservableObject {
 
     static func readEngineLog(maxBytes: Int = 64 * 1024) -> String {
         guard let container = NodeStore.sharedContainerURL else {
-            return "未开通 App Group，无法读取扩展日志。\n请确认签名证书包含 App Group：\(SharedConstants.appGroupIdentifier)"
+            return "本版本未使用 App Group，扩展日志无法回写到主 App（不影响连接）。"
         }
         let url = container.appendingPathComponent(SharedConstants.engineLogFileName)
         guard let data = try? Data(contentsOf: url), !data.isEmpty else {

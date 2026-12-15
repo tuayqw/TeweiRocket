@@ -38,7 +38,7 @@ for rel in ["TeweiRocket/TeweiRocket.entitlements", "PacketTunnel/PacketTunnel.e
     check(
         f"entitlements 权限 {rel}",
         data.get("com.apple.developer.networking.networkextension") == ["packet-tunnel-provider"]
-        and data.get("com.apple.security.application-groups") == ["group.cn.teweikj.teweirocket"],
+        and "com.apple.security.application-groups" not in data,
     )
 
 # YAML
@@ -69,10 +69,12 @@ for rel in [
     except Exception as exc:  # noqa: BLE001
         check(f"JSON 语法 {rel}", False, str(exc))
 
-# 一致性：App Group / Bundle ID 在代码与工程里一致
+# 一致性：无 App Group 变体（entitlements 不含 application-groups，
+# 避免描述文件未授予 App Groups 时 iOS 拒绝安装）；代码保留 group id
+# 仅作 containerURL 回退探测，nil 时走沙盒/providerConfiguration。
 shared = (ROOT / "Shared/ProxyNode.swift").read_text(encoding="utf-8")
 project_yml = (ROOT / "project.yml").read_text(encoding="utf-8")
-check("App Group 一致", "group.cn.teweikj.teweirocket" in shared)
+check("无 App Group entitlement", "application-groups" not in project_yml)
 check("Bundle ID 一致",
       "cn.teweikj.teweirocket" in shared and "cn.teweikj.teweirocket.PacketTunnel" in project_yml)
 check("相机权限文案", "NSCameraUsageDescription" in project_yml)

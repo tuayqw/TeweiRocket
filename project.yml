@@ -53,8 +53,6 @@ targets:
       properties:
         com.apple.developer.networking.networkextension:
           - packet-tunnel-provider
-        com.apple.security.application-groups:
-          - group.cn.teweikj.teweirocket
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: cn.teweikj.teweirocket
@@ -90,8 +88,6 @@ targets:
       properties:
         com.apple.developer.networking.networkextension:
           - packet-tunnel-provider
-        com.apple.security.application-groups:
-          - group.cn.teweikj.teweirocket
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: cn.teweikj.teweirocket.PacketTunnel
