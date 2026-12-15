@@ -8,7 +8,7 @@ options:
 
 settings:
   base:
-    SWIFT_VERSION: "5.9"
+    SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "1.0.0"
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1,2"
@@ -75,6 +75,11 @@ targets:
       - sdk: libresolv.tbd
     info:
       path: PacketTunnel/Info.plist
+      properties:
+        CFBundleDisplayName: 特威火箭隧道
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PacketTunnelProvider
     entitlements:
       path: PacketTunnel/PacketTunnel.entitlements
     settings:
