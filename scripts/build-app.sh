@@ -26,7 +26,7 @@ status=${PIPESTATUS[0]}
 if [ "${status}" -ne 0 ]; then
   echo "::error::xcodebuild failed with exit code ${status}; error lines follow"
   # Emit up to 30 unique error lines as annotations (escape % and newlines).
-  grep -E "error:" build/xcodebuild.log | sort -u | head -n 30 | while IFS= read -r line; do
+  grep -E "error:|Undefined symbols|symbol\(s\) not found|ld: |BUILD FAILED" build/xcodebuild.log | sort -u | head -n 30 | while IFS= read -r line; do
     esc=$(printf '%s' "${line}" | sed 's/%/%25/g')
     echo "::error::${esc}"
   done

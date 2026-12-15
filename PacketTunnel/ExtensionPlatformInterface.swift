@@ -39,12 +39,12 @@ final class ExtensionPlatformInterface: NSObject,
         nil
     }
 
-    func usePlatformAutoDetectInterfaceControl() -> Bool {
+    func usePlatformAutoDetectControl() -> Bool {
         // iOS 上不需要（也没有）Android 的 protect(fd) 机制。
         false
     }
 
-    func autoDetectInterfaceControl(_ fd: Int32) throws {}
+    func autoDetectControl(_ fd: Int32) throws {}
 
     func openTun(_ options: LibboxTunOptionsProtocol?,
                  ret0_: UnsafeMutablePointer<Int32>?) throws {
@@ -66,14 +66,11 @@ final class ExtensionPlatformInterface: NSObject,
 
         if options.getAutoRoute() {
             // DNS 劫持地址：核心给出的 TUN 内 DNS 地址
-            var dnsError: NSError?
-            if let dnsBox = options.getDNSServerAddress(&dnsError) {
+            if let dnsBox = try options.getDNSServerAddress() {
                 let dnsServer = dnsBox.value
                 if !dnsServer.isEmpty {
                     settings.dnsSettings = NEDNSSettings(servers: [dnsServer])
                 }
-            } else if let dnsError {
-                throw dnsError
             }
 
             let ipv4Prefixes = Self.routePrefixes(options.getInet4Address())
@@ -195,7 +192,7 @@ final class ExtensionPlatformInterface: NSObject,
     }
 
     private func notifyDefaultInterface(
-        listener: LibboxInterfaceUpdateListenerProtocol, path: NWPath) {
+        listener: LibboxInterfaceUpdateListenerProtocol, path: Network.NWPath) {
         guard path.status != .unsatisfied,
               let interface = path.availableInterfaces.first else {
             if lastInterfaceName != nil {
@@ -274,7 +271,7 @@ final class ExtensionPlatformInterface: NSObject,
         }
     }
 
-    func sendNotification(_ notification: LibboxNotification?) throws {
+    func send(_ notification: LibboxNotification?) throws {
         guard let notification else { return }
         let content = UNMutableNotificationContent()
         content.title = notification.title
