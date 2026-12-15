@@ -18,13 +18,18 @@
 # com.apple.developer.networking.networkextension) when signing ad-hoc
 # without a provisioning profile, leaving an empty entitlements dict.
 # Verified on build 12: signature structure present, entitlements
-# empty. So after codesign seals each bundle's resources, ldid
-# re-signs the Mach-O binaries with the repo entitlements files,
-# which embeds them verbatim. Order matters for CodeResources
-# sealing: framework -> appex (codesign, then ldid its binary) ->
-# main app (codesign seals the appex CDHash, then ldid its binary;
-# the main executable is not sealed by its own CodeResources).
-# The build fails if packet-tunnel-provider is not embedded.
+# empty. ldid was tried next (builds 13/14, Homebrew and Procursus)
+# but produced an entitlements blob codesign calls invalid. So after
+# codesign seals each bundle's resources, scripts/embed-entitlements.py
+# rewrites slot 5 of the existing superblob with the repo
+# entitlements XML, drops the empty DER slot, and fixes the
+# CodeDirectory special-slot hashes (verified locally against the
+# build 12 binaries: slot 5, CD hashes and page hashes all valid).
+# Order matters for CodeResources sealing: framework -> appex
+# (codesign, then embed) -> main app (codesign seals the appex
+# CDHash, then embed into its binary; the main executable is not
+# sealed by its own CodeResources). The build fails if
+# packet-tunnel-provider is not readable via codesign -d afterwards.
 #
 # On failure surface real error lines as GitHub Actions ::error::
 # annotations so they are readable via the public check-runs
@@ -115,7 +120,7 @@ for fw in "${APP_PATH}/Frameworks/"*.framework; do
 done
 
 # 2. App extensions: codesign seals resources (entitlements stripped
-#    by codesign, restored by ldid below).
+#    by codesign, restored by embed-entitlements below).
 for appex in "${APP_PATH}/PlugIns/"*.appex; do
   [ -d "${appex}" ] || continue
   name="$(basename "${appex}" .appex)"
@@ -129,75 +134,33 @@ for appex in "${APP_PATH}/PlugIns/"*.appex; do
   fi
 done
 
-# ldid embeds restricted entitlements verbatim in ad-hoc signatures.
-# Build 13 used the Homebrew ldid and the entitlements gate failed for
-# both bundles (either that ldid build did not embed, or codesign -d
-# could not read back an ldid signature). Use the pinned Procursus
-# ldid release instead (verified locally to embed these entitlements
-# into the build 12 binaries), fall back to Homebrew, and gate on
-# "ldid -e" reading slot 5 directly rather than on codesign -d.
-LDID=""
-ldid_arch="$(uname -m)"
-case "${ldid_arch}" in
-  arm64) ldid_asset="ldid_macosx_arm64" ;;
-  *) ldid_asset="ldid_macosx_x86_64" ;;
-esac
-ldid_url="https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/${ldid_asset}"
-for attempt in 1 2 3; do
-  if curl -fsSL --retry 2 -o build/ldid "${ldid_url}" && chmod +x build/ldid && build/ldid 2>&1 | head -n 1; then
-    LDID="build/ldid"
-    break
-  fi
-  echo "ldid download attempt ${attempt} failed"
-  sleep 3
-done
-if [ -z "${LDID}" ]; then
-  echo "falling back to Homebrew ldid"
-  if ! command -v ldid >/dev/null 2>&1; then
-    brew install ldid 2>&1 | tee -a build/xcodebuild.log
-  fi
-  if command -v ldid >/dev/null 2>&1; then
-    LDID="ldid"
-  else
-    echo "::error::ldid unavailable (download and brew both failed)"
-    fail=1
-  fi
-fi
-echo "using ldid: ${LDID}"
-"${LDID}" 2>&1 | head -n 2 | tee -a build/xcodebuild.log || true
-
-# 3. ldid the appex binaries before the app seals their CDHash.
+# 3. Embed entitlements into the appex binaries before the app
+#    seals their CDHash.
 for appex in "${APP_PATH}/PlugIns/"*.appex; do
   [ -d "${appex}" ] || continue
   name="$(basename "${appex}" .appex)"
   ent="${name}/${name}.entitlements"
   exe="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "${appex}/Info.plist")"
-  bid="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${appex}/Info.plist")"
-  echo "ldid appex binary: ${appex}/${exe} (entitlements: ${ent}, id: ${bid})"
-  "${LDID}" "-I${bid}" "-S${ent}" "${appex}/${exe}" 2>&1 | tee -a build/xcodebuild.log
+  echo "embed entitlements into appex binary: ${appex}/${exe} (entitlements: ${ent})"
+  python3 scripts/embed-entitlements.py "${appex}/${exe}" "${ent}" 2>&1 | tee -a build/xcodebuild.log
   if [ "${PIPESTATUS[0]}" -ne 0 ]; then
-    echo "::error::ldid failed for ${appex}/${exe}"
+    echo "::error::embed-entitlements failed for ${appex}/${exe}"
     fail=1
   fi
-  echo "----- ${appex}/${exe} entitlements after ldid -----"
-  "${LDID}" -e "${appex}/${exe}" 2>&1 | tee -a build/xcodebuild.log
 done
 
 # 4. Main app codesign, sealing everything inside.
 echo "codesign app: ${APP_PATH}"
 sign_bundle "${APP_PATH}" "TeweiRocket/TeweiRocket.entitlements" || fail=1
 
-# 5. ldid the main binary to embed its entitlements.
+# 5. Embed entitlements into the main binary.
 app_exe="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "${APP_PATH}/Info.plist")"
-app_bid="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${APP_PATH}/Info.plist")"
-echo "ldid app binary: ${APP_PATH}/${app_exe} (id: ${app_bid})"
-"${LDID}" "-I${app_bid}" "-STeweiRocket/TeweiRocket.entitlements" "${APP_PATH}/${app_exe}" 2>&1 | tee -a build/xcodebuild.log
+echo "embed entitlements into app binary: ${APP_PATH}/${app_exe}"
+python3 scripts/embed-entitlements.py "${APP_PATH}/${app_exe}" "TeweiRocket/TeweiRocket.entitlements" 2>&1 | tee -a build/xcodebuild.log
 if [ "${PIPESTATUS[0]}" -ne 0 ]; then
-  echo "::error::ldid failed for ${APP_PATH}/${app_exe}"
+  echo "::error::embed-entitlements failed for ${APP_PATH}/${app_exe}"
   fail=1
 fi
-echo "----- ${APP_PATH}/${app_exe} entitlements after ldid -----"
-"${LDID}" -e "${APP_PATH}/${app_exe}" 2>&1 | tee -a build/xcodebuild.log
 
 if [ "${fail}" -ne 0 ]; then
   echo "::error::ad-hoc signing failed; see build/xcodebuild.log"
@@ -205,31 +168,26 @@ if [ "${fail}" -ne 0 ]; then
   exit 1
 fi
 
-# Verify signature structure (warning only: ldid ad-hoc signatures
-# with restricted entitlements may trip strict verification, the
-# hard gate is the entitlements check below).
+# Verify signature structure (warning only: ad-hoc signatures with
+# restricted entitlements may trip strict verification, the hard
+# gate is the entitlements check below).
 codesign --verify --deep --strict --verbose=2 "${APP_PATH}" 2>&1 | tee -a build/xcodebuild.log
 verify_status="${PIPESTATUS[0]}"
 if [ "${verify_status}" -ne 0 ]; then
-  echo "::warning::codesign --verify exited ${verify_status} after ldid pass"
+  echo "::warning::codesign --verify exited ${verify_status} after entitlements embed"
 fi
 
 # Hard gate: packet-tunnel-provider must be embedded in both the
 # app and the appex, otherwise re-signing drops the VPN entitlement.
-# Gate on "ldid -e" (reads the entitlements slot directly, same as
-# re-signing tools do). codesign -d output is logged and annotated
-# for diagnosis only: on build 13 it reported nothing for ldid
-# signatures even though the gate was the only failure.
+# Gate on "codesign -d" (Apple's own reader; re-signing tools parse
+# the same slot 5). Annotate its output either way for diagnosis.
 check_entitlements() {
   # $1 = bundle path
-  exe="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "${1}/Info.plist")"
-  echo "----- ${1} entitlements (ldid -e) -----"
-  "${LDID}" -e "${1}/${exe}" 2>&1 | tee -a build/xcodebuild.log
   echo "----- ${1} entitlements (codesign -d) -----"
   codesign -d --entitlements :- "${1}" 2>&1 | tee -a build/xcodebuild.log
-  cs_out="$(codesign -d --entitlements :- "${1}" 2>&1 | head -c 400 | tr '\n' ' ')"
+  cs_out="$(codesign -d --entitlements :- "${1}" 2>&1 | head -c 600 | tr '\n' ' ')"
   echo "::notice::codesign -d entitlements for ${1}: ${cs_out}"
-  if "${LDID}" -e "${1}/${exe}" 2>/dev/null | grep -q "packet-tunnel-provider"; then
+  if codesign -d --entitlements :- "${1}" 2>/dev/null | grep -q "packet-tunnel-provider"; then
     echo "entitlements OK: ${1}"
   else
     echo "::error::packet-tunnel-provider not embedded in ${1}"
