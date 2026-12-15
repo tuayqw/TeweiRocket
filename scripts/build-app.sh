@@ -36,3 +36,5 @@ if [ "${status}" -ne 0 ]; then
 fi
 
 echo "::notice::xcodebuild succeeded"
+
+# Rebuild trigger: previous run never got a macOS runner (capacity).
