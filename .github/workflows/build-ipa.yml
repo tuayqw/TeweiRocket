@@ -11,7 +11,7 @@ on:
     branches: [main, master]
 
 permissions:
-  contents: read
+  contents: write
 
 env:
   SINGBOX_VERSION: v1.13.14
@@ -81,11 +81,15 @@ jobs:
             TeweiRocket-unsigned.ipa
             TeweiRocket-unsigned.ipa.sha256
           if-no-files-found: error
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish-release.sh
 
       - name: Upload build log on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: build-log
-          path: build/xcodebuild.log
+          path: build/*.log
           if-no-files-found: ignore
