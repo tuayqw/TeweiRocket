@@ -1,0 +1,100 @@
+name: TeweiRocket
+options:
+  bundleIdPrefix: cn.teweikj
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGNING_ALLOWED: "NO"
+    CODE_SIGNING_REQUIRED: "NO"
+    CODE_SIGN_IDENTITY: ""
+
+targets:
+  TeweiRocket:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: TeweiRocket
+        excludes:
+          - Info.plist
+          - TeweiRocket.entitlements
+      - path: Shared
+    dependencies:
+      - target: PacketTunnel
+        embed: true
+      # Libbox 动态框架嵌入主 App，扩展通过 rpath 加载
+      - framework: Frameworks/Libbox.xcframework
+        embed: true
+        codeSign: false
+    info:
+      path: TeweiRocket/Info.plist
+      properties:
+        CFBundleDisplayName: 特威火箭
+        CFBundleName: TeweiRocket
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSCameraUsageDescription: 用于扫描节点二维码导入配置
+        NSLocalNetworkUsageDescription: 用于连接你添加的代理节点服务器
+        ITSAppUsesNonExemptEncryption: false
+    entitlements:
+      path: TeweiRocket/TeweiRocket.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cn.teweikj.teweirocket
+        PRODUCT_NAME: TeweiRocket
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_FILE: TeweiRocket/Info.plist
+        CODE_SIGN_ENTITLEMENTS: TeweiRocket/TeweiRocket.entitlements
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks"
+
+  PacketTunnel:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: PacketTunnel
+        excludes:
+          - Info.plist
+          - PacketTunnel.entitlements
+      - path: Shared
+    dependencies:
+      - framework: Frameworks/Libbox.xcframework
+        embed: false
+      - sdk: libresolv.tbd
+    info:
+      path: PacketTunnel/Info.plist
+    entitlements:
+      path: PacketTunnel/PacketTunnel.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cn.teweikj.teweirocket.PacketTunnel
+        PRODUCT_NAME: PacketTunnel
+        INFOPLIST_FILE: PacketTunnel/Info.plist
+        CODE_SIGN_ENTITLEMENTS: PacketTunnel/PacketTunnel.entitlements
+        # 扩展在 PlugIns/*.appex 里，Libbox 在主 App 的 Frameworks 里
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
+        SKIP_INSTALL: "YES"
+        APPLICATION_EXTENSION_API_ONLY: "YES"
+
+schemes:
+  TeweiRocket:
+    build:
+      targets:
+        TeweiRocket: all
+        PacketTunnel: all
+    run:
+      config: Debug
+    archive:
+      config: Release
