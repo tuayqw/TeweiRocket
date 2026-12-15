@@ -1,0 +1,105 @@
+name: Build unsigned IPA
+
+# 在 macOS runner 上：构建 Libbox.xcframework -> XcodeGen 生成工程 ->
+# xcodebuild 未签名构建 -> 打包 TeweiRocket-unsigned.ipa 并上传 artifact。
+# 未签名 IPA 必须用带 Network Extension + App Group 权限的证书自签后才能安装连接，
+# 免费 Apple ID 签不了 Packet Tunnel 权限。
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+env:
+  SINGBOX_VERSION: v1.13.14
+  GOMOBILE_VERSION: v0.1.12
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.7"
+          cache: false
+
+      - name: Build Libbox.xcframework
+        run: bash scripts/build-libbox.sh
+
+      - name: Generate app icon
+        run: swift scripts/generate-icon.swift
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: |
+          xcodegen generate
+          xcodebuild -list -project TeweiRocket.xcodeproj
+
+      - name: Build unsigned app
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project TeweiRocket.xcodeproj \
+            -scheme TeweiRocket \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="" \
+            | tee build/xcodebuild.log
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP_PATH="$(find build/DerivedData -path '*Release-iphoneos/TeweiRocket.app' -maxdepth 6 | head -n 1)"
+          if [ -z "$APP_PATH" ]; then
+            echo "找不到 TeweiRocket.app，构建产物如下："
+            find build/DerivedData -name '*.app' | head -n 20
+            exit 1
+          fi
+          echo "App: $APP_PATH"
+          ls -la "$APP_PATH"
+          ls -la "$APP_PATH/PlugIns" || true
+          ls -la "$APP_PATH/Frameworks" || true
+          rm -rf build/Payload TeweiRocket-unsigned.ipa
+          mkdir -p build/Payload
+          cp -R "$APP_PATH" build/Payload/
+          (cd build && zip -qry ../TeweiRocket-unsigned.ipa Payload)
+          ls -lh TeweiRocket-unsigned.ipa
+          shasum -a 256 TeweiRocket-unsigned.ipa | tee TeweiRocket-unsigned.ipa.sha256
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TeweiRocket-unsigned-ipa
+          path: |
+            TeweiRocket-unsigned.ipa
+            TeweiRocket-unsigned.ipa.sha256
+          if-no-files-found: error
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build/xcodebuild.log
+          if-no-files-found: ignore
