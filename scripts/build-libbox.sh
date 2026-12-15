@@ -71,12 +71,18 @@ main() {
   retry go install "github.com/sagernet/gomobile/cmd/gobind@$GOMOBILE_VERSION"
   command -v gomobile
   command -v gobind
-  gomobile version || true
+  # 注意：不要在这里跑 gomobile version——它要在 go.mod 模块上下文里
+  # 才能确定版本，无模块目录下直接 exit 1（无害但干扰诊断）。
 
-  stage "拉取 sing-box $SINGBOX_VERSION（官方仓库）"
+  # 注意：变量后紧跟全角字符必须加花括号。macOS bash 3.2 在 UTF-8
+  # locale 下会把紧跟的多字节字符吞进变量名，set -u 时报
+  # "SINGBOX_VERSION（: unbound variable" 直接退出
+  # （2026-12-15 三轮 CI 均死于此行，annotation 定位）。
+  stage "拉取 sing-box ${SINGBOX_VERSION}（官方仓库）"
   mkdir -p "$(dirname "$WORK_DIR")"
   retry clone_singbox
   cd "$WORK_DIR"
+  gomobile version || true
   echo "sing-box commit: $(git rev-parse HEAD)"
   grep '^go ' go.mod
 
@@ -116,9 +122,10 @@ main 2>&1 | tee -a "$LOG_FILE"
 rc="${PIPESTATUS[0]}"
 
 if [ "$rc" -ne 0 ]; then
-  echo "== build-libbox 失败，退出码 $rc，日志尾部 =="
+  echo "== build-libbox 失败，退出码 ${rc}，日志尾部 =="
   tail -n 40 "$LOG_FILE" || true
-  tail_text="$(tail -n 8 "$LOG_FILE" | tr '\n' ' ' | cut -c1-900 | sed 's/%/%25/g; s/\r//g')"
+  # annotation 只带非 set -x 的尾部行，避免真实错误被跟踪噪音挤掉截断
+  tail_text="$(grep -v '^+ ' "$LOG_FILE" | tail -n 6 | tr '\n' ' ' | cut -c1-900 | sed 's/%/%25/g; s/\r//g')"
   echo "::error title=build-libbox failed rc=$rc::$tail_text"
   exit "$rc"
 fi
