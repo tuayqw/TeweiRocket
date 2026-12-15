@@ -66,11 +66,9 @@ final class ExtensionPlatformInterface: NSObject,
 
         if options.getAutoRoute() {
             // DNS 劫持地址：核心给出的 TUN 内 DNS 地址
-            if let dnsBox = try options.getDNSServerAddress() {
-                let dnsServer = dnsBox.value
-                if !dnsServer.isEmpty {
-                    settings.dnsSettings = NEDNSSettings(servers: [dnsServer])
-                }
+            let dnsServer = try options.getDNSServerAddress().value
+            if !dnsServer.isEmpty {
+                settings.dnsSettings = NEDNSSettings(servers: [dnsServer])
             }
 
             let ipv4Prefixes = Self.routePrefixes(options.getInet4Address())
