@@ -1,10 +1,7 @@
-*.xcodeproj/
+.DS_Store
 build/
 DerivedData/
-Frameworks/Libbox.xcframework/
-*.ipa
-.DS_Store
 xcuserdata/
-
-# 图标由 CI 的 scripts/generate-icon.swift 生成，不入库
-TeweiRocket/Assets.xcassets/AppIcon.appiconset/AppIcon1024.png
+*.xcuserstate
+*.ipa
+*.tipa

@@ -1,162 +1,62 @@
-# 特威火箭 Tewei Rocket（iOS）
+<p align="center">
+  <img src="Sources/Assets.xcassets/AppIcon.appiconset/AppIcon.png" alt="Facet" width="112" height="112">
+</p>
 
-原创 iOS 代理客户端：SwiftUI 主 App + Packet Tunnel 网络扩展，隧道核心使用开源
-sing-box 的 libbox 库（锁定 v1.13.14）。支持扫码导入、订阅 URL、文件、粘贴、
-手动添加节点，协议包括 VMess、VLESS、Shadowsocks（ss）、Trojan、SOCKS5（袜5）、
-HTTP/HTTPS 代理、Hysteria2。
+<h1 align="center">Facet</h1>
 
-界面布局借鉴开源软件 FlClash 安卓版的形态（见下文「界面说明」），代码、图标、
-文案均为原创，未复制 Shadowrocket 或 FlClash 的代码与素材。
+<p align="center">
+  <a href="https://github.com/huami1314/Facet/releases/latest"><img src="https://img.shields.io/badge/version-0.1.10-blue" alt="Version"></a>
+  <a href="#download"><img src="https://img.shields.io/badge/iOS-16.0%E2%80%9327.3%20RC-black?logo=apple" alt="Platform"></a>
+  <a href="https://github.com/huami1314/Facet"><img src="https://img.shields.io/badge/Swift-SwiftUI-orange?logo=swift" alt="SwiftUI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPLv3-blue" alt="License"></a>
+</p>
 
-> ## ⚠️ 先看这里：签名与权限（最重要）
->
-> - 本工程在 GitHub Actions（macOS）上产出的是**未签名 IPA**
->   `TeweiRocket-unsigned.ipa`。本地开发机是 Linux、没有 Xcode，**没有**在这里
->   编译出 IPA，也没有真机验证过。
-> - Packet Tunnel 是 Network Extension 权限：**免费 Apple ID 无法签这种权限**，
->   普通证书（只有 App ID、没有 Network Extension 能力）即使能装上也**连不了**。
-> - 必须用**付费 Apple Developer 证书**，或带 **Network Extension
->   （packet-tunnel-provider）** 权限的证书自签，扩展才能启动。
-> - 本变体**不申请 App Group**（entitlements 只有 packet-tunnel-provider），
->   描述文件没开通 App Groups 也能安装；代价是扩展日志/状态无法回写主 App，
->   规则模式 rule-set 缓存落在扩展临时目录、可能重复下载。节点存主 App 沙盒，
->   sing-box 配置经 VPN 的 providerConfiguration 传给扩展，功能不受影响。
-> - 签名时主 App 与扩展的 Bundle ID 必须被证书描述文件覆盖。
->   工程占位值：主 App `cn.teweikj.teweirocket`，扩展
->   `cn.teweikj.teweirocket.PacketTunnel`。如果你的证书用的是别的 ID，
->   需要改 `project.yml` 与 `Shared/ProxyNode.swift` 里的 `SharedConstants`
->   再重新构建；描述文件不覆盖这两个 ID 时仍会拒绝安装。
+<p align="center">
+  <a href="README.md">English</a> · <a href="README_ZH-CN.md">简体中文</a>
+</p>
 
-## 界面说明（对应 FlClash 安卓版四页）
+An iOS customization utility for Wallet card artwork, custom app icons, app badges, status bar overrides, camera switches, system tweaks, call recording tones, Shortcuts, and Control Center widgets. Supports **iOS 16.0–27.3 RC**. Developed by [huamidev](https://github.com/huami1314).
 
-底部四栏导航，SwiftUI `TabView` + SF Symbols：
+## Features
 
-| 页面 | 内容 |
+| Category | Tools |
 | --- | --- |
-| 仪表盘 | 顶部出站模式分段切换（规则 / 全局 / 直连）；中央大圆形启动/停止按钮（未连接灰色、连接中转圈、已连接主题色）；下方连接状态与时长、当前节点卡片。上传/下载速率**尚未接入核心统计，如实显示「— 统计未接入」，不编造数字** |
-| 代理 | 按协议分组的卡片，节点双列小卡片网格，选中态高亮；延迟按绿（<200ms）/黄（<500ms）/红着色，右上角测速入口。延迟是**TCP 直连握手测量**（手机到节点服务器），不是经代理的延迟；Hysteria2 等 UDP 协议测不出会显示超时。长按节点可看详情、编辑、删除 |
-| 配置 | 配置/订阅卡片列表（名称、来源、节点数、更新时间、选中态）；右下角悬浮 **+** 按钮弹出导入菜单：**扫码导入、URL 导入、文件导入、粘贴导入、手动添加**。长按订阅卡片可更新订阅、重命名、删除 |
-| 工具 | 外观（跟随系统/浅色/深色）、语言（简体中文）、VPN 状态、引擎日志、备份导出/导入（JSON）、关于与开源许可证 |
+| Wallet Card Face | Browse Wallet passes, card detail page, interactive drag & pinch-to-zoom crop (`1536×969`), automatic backup, backup history & one-tap restore |
+| Custom App Icons | Replace Home Screen app icons with square drag/zoom crop, auto-hide original apps in place, single or full layout restore |
+| App Badges | Customize any app's Home Screen red badge (number or text), or clear all badges at once |
+| Status Bar | Carrier name (dual-SIM), network type (`5G` / `5GA` / `5G+` / `4G` / `LTE` / Satellite, iOS 27+), cellular bars, clock text, battery percentage, Wi-Fi bars, hide system icons (VPN, Location, Rotation Lock, Alarm, Silent Bell, Focus, Bluetooth on iOS 27+), one-tap restore |
+| Camera | Verified native Camera switches (Live histogram, Telephoto zoom PIP, Viewfinder pro indicators / shutter speed / white balance, Dual front & rear video) |
+| System Tweaks | Show seconds in system time (`HH:mm:ss`, Date & Time — does not affect status bar), status bar build version, freeze Clock icon second hand, Metal performance HUD, accessory developer mode |
+| Call Recording Tones | Silence call recording start/stop disclosure tones, automatic backup & restore |
+| Shortcuts & Control Center | App Intents (Clear Badges & Respring, Clear All App Badges, Clear App Badge for a single app, Refresh SpringBoard) & iOS 18+ Control Center widgets |
+| Refresh SpringBoard | Built-in NeoSpring respring |
+| Diagnostics & Languages | Built-in log viewer; English, Simplified Chinese, Traditional Chinese |
 
-视觉为 Material You 式柔和配色、大圆角卡片、浅色背景 + 主题色点缀，
-支持深色模式、安全区与动态字体。
+## Compatibility
 
-## 功能与导入格式
+- **iOS 16.0 – 27.3 RC** (requires `hotd0g`-compatible build).
+- **Status Bar**: automatically uses the classic `statusBarOverrides` struct on **iOS 16–26** and `StatusBarOverrides.archive` on **iOS 27+**.
+- **Control Center Widgets**: requires **iOS 18.0+**.
 
-- **扫码导入**：相机扫描二维码（AVFoundation，含相机权限文案与无权限引导）。
-- **URL 导入（订阅）**：base64 订阅、明文多行链接、Clash/Mihomo YAML、
-  sing-box JSON；同 URL 再次导入会更新原配置。
-- **文件导入**：`.txt` / `.conf` / `.json` / `.yaml` 等文本文件。
-- **粘贴导入**：多行链接、整段 base64、Shadowrocket/Surge 风格 `.conf`
-  的 `[Proxy]` 段、Clash YAML、sing-box JSON。
-- **手动添加**：图形化表单，按协议显示字段（UUID/密码/加密方式/alterId/
-  flow/传输层/TLS/SNI/ALPN/uTLS 指纹/Reality 等）。
-- 链接解析：`vmess://`（v2rayN base64 JSON 与 Xray URI）、`vless://`
-  （含 reality/ws/grpc/flow）、`ss://`（SIP002、旧版整段 base64、plugin）、
-  `trojan://`、`socks5://` / `socks://`、`http://` / `https://`、
-  `hysteria2://` / `hy2://`。解析失败给出中文错误，不崩溃；
-  多行导入时坏行不影响其它节点。
-- **Clash/Mihomo YAML**：解析 `proxies:` 列表的常见字段
-  （ss/vmess/vless/trojan/socks5/http/hysteria2，含 ws-opts/grpc-opts/
-  reality-opts/tls/servername/skip-cert-verify 等）。这是极简 YAML 子集解析，
-  不支持锚点、合并键等高级语法；`proxy-groups` 与分流规则不导入，
-  出站模式用 App 内的规则/全局/直连。
-- **出站模式**：
-  - 规则：中国大陆域名/IP 直连，其余走节点。用 sing-box 官方远程 rule-set
-    （`geosite-geolocation-cn` / `geoip-cn` / `geosite-geolocation-!cn`），
-    **首次连接需要下载 rule-set**（直连下载并缓存）；网络到不了
-    raw.githubusercontent.com 时规则模式连接会失败，可先用全局模式。
-  - 全局：全部走节点（局域网/私有 IP 直连），不依赖 rule-set。
-  - 直连：全部直连，不走节点。
-- 选中节点转换成 sing-box JSON，经 VPN 配置的
-  `providerConfiguration` 传给扩展（无 App Group 变体不写共享容器）；
-  通过 `NETunnelProviderManager` 保存并连接。
-  扩展运行时扫描 `PlugIns/*.appex` 读取真实扩展 Bundle ID，
-  兼容重签名工具改写 ID 的情况。
+## Screenshots
 
-## 工程结构
+<p align="center">
+  <img src="docs/facet-tools.png" alt="Tools" width="22%">
+  <img src="docs/app-card-list.png" alt="Wallet Cards" width="22%">
+  <img src="docs/statusbar-page.png" alt="Status Bar" width="22%">
+  <img src="docs/facet-about.png" alt="About" width="22%">
+</p>
 
-```
-project.yml                  XcodeGen 工程定义（CI 生成 .xcodeproj）
-Shared/                      Foundation-only：节点模型、链接解析、sing-box 配置生成
-TeweiRocket/                 SwiftUI 主 App（四栏界面、扫码、存储、VPN 管理）
-PacketTunnel/                Packet Tunnel 扩展（libbox 平台接口实现）
-Frameworks/                  Libbox.xcframework 由脚本构建后放这里（不随源码分发）
-scripts/build-libbox.sh      从官方源码构建 Libbox.xcframework
-.github/workflows/build-ipa.yml  macOS 未签名 IPA 构建
-Tests/                       解析器自动化测试（swiftc 可跑）
-```
+## Download
 
-## 构建未签名 IPA（GitHub Actions）
+Download the IPA from [Releases](https://github.com/huami1314/Facet/releases/latest). No App Group or pairing file required.
 
-1. 把本目录推到你自己的 GitHub 仓库（需要你授权推送，本工程未自动推送）。
-2. 打开仓库的 Actions 页，运行 **Build unsigned IPA**（或推送到 main 自动触发）。
-3. 工作流会：装 Go 1.24.7 → `scripts/build-libbox.sh` 从
-   SagerNet/sing-box **v1.13.14** + sagernet/gomobile **v0.1.12** 构建
-   `Libbox.xcframework`（ios + iossimulator，精简标签：
-   `with_gvisor,with_quic,with_utls,with_low_memory` 等）→
-   XcodeGen 生成工程 → `xcodebuild` ad-hoc 签名构建
-   （`CODE_SIGN_IDENTITY="-"`，失败自动回退未签名构建后手动 codesign，
-   主 App / PacketTunnel 扩展 / Libbox 框架都带完整签名结构与
-   entitlements，Libbox 框架扁平化为标准 iOS 布局，方便第三方
-   签名工具重签）→ 打包 `Payload/*.app` 为
-   `TeweiRocket-unsigned.ipa` 并上传 artifact（含 SHA-256）。
-4. 在 Actions 运行结果里下载 artifact `TeweiRocket-unsigned-ipa`。
+When self-signing, make sure the app's Bundle ID matches your provisioning profile's App ID (or use a wildcard profile), or install via SideStore, AltStore, or LiveContainer.
 
-本地 macOS 构建：装 Xcode、Go 1.24.7、XcodeGen 后依次运行
-`bash scripts/build-libbox.sh`、`xcodegen generate`，再用 Xcode 打开工程；
-真机调试需要付费开发者账号并在 Signing 里选好带 Network Extension 的描述文件。
+## Credits
 
-## 签名与安装
-
-1. 准备带 **Network Extension（packet-tunnel-provider）** 权限的证书
-   与描述文件（付费 Apple Developer 账号在开发者后台给 App ID 与扩展 ID
-   分别开通 Network Extensions 能力；本变体不需要 App Groups）。
-2. 用你惯用的签名工具（如自签工具/证书签名流程）给
-   `TeweiRocket-unsigned.ipa` 签名（IPA 已 ad-hoc 签名，带完整签名结构，
-   工具只需替换证书）：主 App 与扩展（插件）都要签，保留原 entitlements
-   （`packet-tunnel-provider`），不要用智能压缩/瘦身删文件，
-   也不要改 Bundle ID（改了与描述文件覆盖的 ID 对不上会拒绝安装）。
-3. 安装到 iPhone 后首次打开：到「配置」页点 + 导入节点 →
-   「代理」页选中节点 → 「仪表盘」选模式点大圆按钮 →
-   系统弹出 VPN 配置添加确认，允许后开始连接。
-
-## 首次连接测试清单
-
-1. 先用**全局**模式 + 一个确定可用的节点小流量测试（打开网页看出口 IP）。
-2. 再切**规则**模式：首次会下载大陆 rule-set，稍等片刻；
-   国内站点应直连、国外站点走节点。
-3. 无 App Group 变体下「工具 → 引擎日志」读不到扩展日志（属预期）；
-   连不上常见原因：证书没有 Network Extension 权限、Bundle ID 未被
-   描述文件覆盖、节点本身不可用、规则模式 rule-set 下载失败。
-4. 切换节点/模式后需要断开再重新连接才会生效。
-
-## 本地验证（已做 / 未做）
-
-已做（Linux + Swift 6.1.2 工具链）：
-
-- 解析器自动化测试 35 项全部通过：vmess/vless/ss（SIP002/旧版/plugin）/
-  trojan/socks5/http/https/hysteria2 样例链接、base64 订阅、多行容错、
-  Shadowrocket conf、Clash YAML、sing-box JSON、坏链接中文报错、
-  三种模式的 sing-box 配置生成。运行 `bash Tests/run-parser-tests.sh`。
-- 全部 Swift 源码通过 `swiftc -parse` 语法检查；
-  plist/entitlements/YAML/JSON 语法检查见 `scripts/validate.py`。
-- libbox API 签名依据上游 v1.13.14 源码（`experimental/libbox`）与
-  gomobile v0.1.12 的 ObjC 生成规则核对。
-
-未做（如实说明）：
-
-- **没有在 macOS/Xcode 上真实编译过**，CI 首次运行可能暴露签名、链接或
-  API 细节问题；构建脚本会在日志打印生成的 `Libbox.objc.h` 协议头便于对照修正。
-- 没有真机验证：扫码、VPN 连接、真实节点流量、规则模式 rule-set 下载、
-  扩展内存占用都未在 iPhone 上测过。
-- 流量速率统计未接入；延迟为 TCP 直连测量，非代理内延迟。
-
-## 许可证
-
-- 本工程原创代码以 MIT 授权（见 `LICENSE`）。
-- 隧道核心 sing-box / libbox 为 GPL-3.0-or-later，构建时从官方仓库拉取，
-  见 `THIRD_PARTY_NOTICES.md`。分发包含 libbox 的 IPA 时需遵守 GPL 要求
-  （提供对应源码等）。
-- 界面形态借鉴 FlClash（GPL-3.0）与 Shadowrocket 的功能概念，
-  未复制其代码、图标或素材。
+- [lostfnm / Simon Münch — hotd0g](https://github.com/lostfnm/hotd0g)
+- [YangJiiii / rooootdev — blobswap](https://github.com/YangJiiii/blobswap)
+- [rooootdev — NeoSpring](https://github.com/rooootdev/neospring)
+- [LinkPass888 — AirBeep](https://github.com/LinkPass888/AirBeep)
+- [leminlimez — Nugget](https://github.com/leminlimez/Nugget)
