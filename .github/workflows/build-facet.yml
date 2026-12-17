@@ -1,0 +1,128 @@
+name: Build IPA
+
+on:
+  push:
+    branches: [facet-realbars-exp]
+    tags:
+      - "v*"
+  pull_request:
+    branches: [facet-realbars-exp]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag, or commit to build
+        type: string
+        default: facet-realbars-exp
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-ipa-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      REF: ${{ github.event.release.tag_name || inputs.ref || github.ref }}
+      TAG: ${{ github.event.release.tag_name || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || '' }}
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REF }}
+          fetch-depth: 0
+
+      # 二进制资源（图标/静音音频）无法经文本推送进入本分支，
+      # 构建时从上游 huami1314/Facet 固定提交补齐。
+      - name: Checkout upstream binary assets
+        uses: actions/checkout@v4
+        with:
+          repository: huami1314/Facet
+          ref: 23469ab727bcbc90cb26ef9a5544cfecbcab447f
+          path: .upstream-assets
+          sparse-checkout: |
+            Sources/Assets.xcassets
+            Sources/Resources/SilentTones
+
+      - name: Restore binary assets
+        run: |
+          cp .upstream-assets/Sources/Assets.xcassets/AppIcon.appiconset/AppIcon.png \
+             Sources/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+          cp .upstream-assets/Sources/Assets.xcassets/AppMark.imageset/AppMark.png \
+             Sources/Assets.xcassets/AppMark.imageset/AppMark.png
+          cp .upstream-assets/Sources/Resources/SilentTones/* \
+             Sources/Resources/SilentTones/
+          rm -rf .upstream-assets
+          ls -la Sources/Resources/SilentTones/
+
+      - name: Print Xcode version
+        run: xcodebuild -version
+
+      - name: Install ldid
+        run: brew install ldid
+
+      - name: Build IPA
+        id: build
+        run: |
+          VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Info.plist 2>/dev/null || echo "")
+          if [[ -z "$VERSION" || "$VERSION" == *'$('* ]]; then
+            VERSION=$(grep -m1 'MARKETING_VERSION:' project.yml | awk '{print $2}' | tr -d '"')
+          fi
+          VERSION="${VERSION:-0.1.0}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+          xcodebuild -project Facet.xcodeproj -scheme Facet \
+            -configuration Release -sdk iphoneos ARCHS=arm64 \
+            CODE_SIGNING_ALLOWED=NO \
+            CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/build" build
+
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$RUNNER_TEMP/build/Facet.app" "$RUNNER_TEMP/ipa/Payload/"
+          IPA_PATH="$RUNNER_TEMP/Facet_${VERSION}.ipa"
+          (cd "$RUNNER_TEMP/ipa" && zip -qr "$IPA_PATH" Payload)
+          echo "ipa=$IPA_PATH" >> "$GITHUB_OUTPUT"
+
+          # TrollStore .tipa: ldid pseudo-signs the no-sandbox entitlements onto
+          # the main binary, so under TrollStore Facet reads/writes the system
+          # files directly (no hotd0g). TrollStore keeps the embedded entitlements.
+          mkdir -p "$RUNNER_TEMP/tipa/Payload"
+          cp -R "$RUNNER_TEMP/build/Facet.app" "$RUNNER_TEMP/tipa/Payload/"
+          ldid -SFacet.tipa.entitlements "$RUNNER_TEMP/tipa/Payload/Facet.app/Facet"
+          if ! ldid -e "$RUNNER_TEMP/tipa/Payload/Facet.app/Facet" | grep -q 'no-sandbox'; then
+            echo "tipa 缺少 no-sandbox entitlement" >&2; exit 1
+          fi
+          TIPA_PATH="$RUNNER_TEMP/Facet_${VERSION}.tipa"
+          (cd "$RUNNER_TEMP/tipa" && zip -qr "$TIPA_PATH" Payload)
+          echo "tipa=$TIPA_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Facet-${{ steps.build.outputs.version }}
+          path: |
+            ${{ steps.build.outputs.ipa }}
+            ${{ steps.build.outputs.tipa }}
+          if-no-files-found: error
+          retention-days: 14
+
+      # 实验版产物发到固定 Release，方便直接下载未签名 IPA。
+      - name: Publish experimental release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IPA: ${{ steps.build.outputs.ipa }}
+          TIPA: ${{ steps.build.outputs.tipa }}
+        run: |
+          REL_TAG="facet-exp-latest"
+          notes="$RUNNER_TEMP/release-notes.md"
+          printf 'Facet 真实信号格实验版（基于 huami1314/Facet v0.2.5，GPL-3.0）\n\n状态栏页开启「真实信号格（实验）」后，改网络制式时不写死信号格。效果未真机验证，异常用 Facet 内恢复原始状态栏。未签名 IPA，需自行签名安装。\n' > "$notes"
+          if ! gh release view "$REL_TAG" >/dev/null 2>&1; then
+            gh release create "$REL_TAG" --target facet-realbars-exp \
+              --title "Facet 真实信号格实验版" --notes-file "$notes"
+          fi
+          assets=("$IPA")
+          [[ -n "${TIPA:-}" && -f "$TIPA" ]] && assets+=("$TIPA")
+          gh release upload "$REL_TAG" "${assets[@]}" --clobber 
